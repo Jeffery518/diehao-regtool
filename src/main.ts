@@ -525,6 +525,16 @@ type ModalMode =
       results: string[];
     }
   | {
+      kind: "video-studio";
+      groupId: string;
+      mode: "storyboard" | "relay" | "queue";
+      promptDraft: string;
+      styleNote: string;
+      running: boolean;
+      statusText: string;
+      results: string[];
+    }
+  | {
       kind: "command-palette";
       query: string;
     };
@@ -6336,6 +6346,49 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
           <div class="modal-footer">
             <button id="modal-cancel-btn" class="btn" type="button" ${modal.running ? "disabled" : ""}>${tHtml("关闭")}</button>
             <button id="batch-import-start-btn" class="btn primary" type="button" ${modal.running ? "disabled" : ""}>${modal.running ? tHtml("导入中...") : tHtml("开始批量导入")}</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+  if (modal.kind === "video-studio") {
+    const vModal = modal;
+    const group = state.groupChats.find((g) => g.id === vModal.groupId);
+    const museCount = (group?.members ?? []).filter((m) => m.providerId === "muse").length;
+    const modeDesc =
+      modal.mode === "storyboard"
+        ? tHtml("每行输入一个镜头提示词，自动轮询分配给群内可用 Muse 账号并行生成视频。")
+        : modal.mode === "relay"
+          ? tHtml("输入视频主题/剧本大纲，自动切换为 A2A 接力模式：由第 1 个 Muse 生成首镜并输出下一镜衔接提示词，依次接力。")
+          : tHtml("每行输入一条视频任务，按顺序排队派发；系统按剩余额度自动选号，撞限额自动切换下一个可用 Muse 号。");
+    const placeholder =
+      modal.mode === "relay"
+        ? "一只橘猫在雨夜的东京小巷里发现了一把发光的伞，慢镜头推进，温暖与神秘并存…"
+        : "镜头1：雨夜东京小巷，霓虹倒映在积水里，慢镜头推进\n镜头2：一只橘猫停在发光的雨伞旁，抬头望向镜头\n镜头3：雨伞缓缓升起，化作星光飞向夜空";
+    const resultsHtml = modal.results.length
+      ? `<div style="max-height:150px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.55;background:var(--stage-bg);margin-top:8px;">
+          ${modal.results.map((line) => `<div>${escapeHtml(line)}</div>`).join("")}
+        </div>`
+      : "";
+    return `
+      <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
+        <div class="modal-card" style="width:min(600px,calc(100vw - 32px));">
+          <div class="modal-title">${tHtml("🎬 视频分镜 / 接力生成")}</div>
+          <div class="modal-desc">${tHtml("当前群聊：{0}（{1} 个 Muse 成员）", escapeHtml(group?.name ?? ""), museCount)}</div>
+          <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
+            <button class="btn ${modal.mode === "storyboard" ? "primary" : ""}" data-video-mode="storyboard" type="button" ${modal.running ? "disabled" : ""}>${tHtml("分镜并行")}</button>
+            <button class="btn ${modal.mode === "relay" ? "primary" : ""}" data-video-mode="relay" type="button" ${modal.running ? "disabled" : ""}>${tHtml("接力续写")}</button>
+            <button class="btn ${modal.mode === "queue" ? "primary" : ""}" data-video-mode="queue" type="button" ${modal.running ? "disabled" : ""}>${tHtml("队列接力")}</button>
+          </div>
+          <div class="modal-hint" style="margin-top:8px;line-height:1.5;">${modeDesc}</div>
+          <textarea id="video-studio-prompt" class="modal-input" rows="6" spellcheck="false" style="width:100%;margin-top:8px;font-size:12.5px;resize:vertical;" placeholder="${escapeHtml(placeholder)}" ${modal.running ? "disabled" : ""}>${escapeHtml(modal.promptDraft)}</textarea>
+          <input id="video-studio-style" class="modal-input" type="text" style="width:100%;margin-top:8px;" placeholder="${tHtml("统一风格/画幅要求（可选），例如：9:16 竖屏，电影感，写实风格，保持角色一致")}" value="${escapeHtml(modal.styleNote)}" ${modal.running ? "disabled" : ""} />
+          ${museCount === 0 ? `<div class="modal-hint" style="margin-top:8px;color:var(--danger);">${tHtml("当前群聊没有 Muse 成员，请先添加至少 1 个 Muse 账号。")}</div>` : ""}
+          ${modal.statusText ? `<div class="modal-hint" style="margin-top:8px;font-weight:600;">${escapeHtml(modal.statusText)}</div>` : ""}
+          ${resultsHtml}
+          <div class="modal-footer">
+            <button id="modal-cancel-btn" class="btn" type="button" ${modal.running ? "disabled" : ""}>${tHtml("关闭")}</button>
+            <button id="video-studio-start-btn" class="btn primary" type="button" ${modal.running || museCount === 0 ? "disabled" : ""}>${modal.running ? tHtml("派发中...") : modal.mode === "storyboard" ? tHtml("并行派发所有镜头") : modal.mode === "relay" ? tHtml("启动接力续写") : tHtml("按队列派发")}</button>
           </div>
         </div>
       </div>
@@ -12776,6 +12829,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
             </div>
           ` : ""}
           <button class="workflow-mode-btn ${crossMemberContext ? "active" : ""}" data-toggle-cross-ctx="1" type="button" title="${tHtml("开启后成员可互看未读回复；盲测对比时可关闭")}">${tHtml("成员互看")}</button>
+          <button id="group-video-btn" class="workflow-mode-btn" type="button" title="${tHtml("使用本群 Muse 账号进行分镜并行 / 接力续写 / 队列接力生成视频")}">${tHtml("🎬 视频分镜")}</button>
         </div>
         ${harkWorkflowHintHtml}
         <div class="group-target-chips grouped">
@@ -12930,6 +12984,8 @@ function render(): void {
     "pool-sub-filter-input",
     "cmd-palette-input",
     "batch-import-textarea",
+    "video-studio-prompt",
+    "video-studio-style",
     ...collectExtensionPreservedInputIds(),
   ]);
   const accountInputSelection =
@@ -21224,6 +21280,167 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       results: [],
     });
   });
+  document.querySelector("#group-video-btn")?.addEventListener("click", () => {
+    if (modal.kind !== "none" || !state.activeGroupId) return;
+    void setModal({
+      kind: "video-studio",
+      groupId: state.activeGroupId,
+      mode: "storyboard",
+      promptDraft: "",
+      styleNote: "",
+      running: false,
+      statusText: "",
+      results: [],
+    });
+  });
+  if (modal.kind === "video-studio") {
+    const vModal = modal;
+    const promptEl = document.querySelector<HTMLTextAreaElement>("#video-studio-prompt");
+    const styleEl = document.querySelector<HTMLInputElement>("#video-studio-style");
+    promptEl?.addEventListener("input", () => {
+      vModal.promptDraft = promptEl.value;
+    });
+    styleEl?.addEventListener("input", () => {
+      vModal.styleNote = styleEl.value;
+    });
+    document.querySelectorAll<HTMLButtonElement>("[data-video-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (vModal.running) return;
+        const m = btn.dataset.videoMode as "storyboard" | "relay" | "queue";
+        if (m === "storyboard" || m === "relay" || m === "queue") {
+          vModal.mode = m;
+          vModal.statusText = "";
+          vModal.results = [];
+          render();
+        }
+      });
+    });
+    document.querySelector("#video-studio-start-btn")?.addEventListener("click", async () => {
+      if (vModal.running) return;
+      const latestState = snapshot ?? state;
+      const group = latestState.groupChats.find((g) => g.id === vModal.groupId);
+      if (!group) return;
+      const rawPrompt = (promptEl?.value ?? vModal.promptDraft ?? "").trim();
+      const styleNote = (styleEl?.value ?? vModal.styleNote ?? "").trim();
+      vModal.promptDraft = rawPrompt;
+      vModal.styleNote = styleNote;
+      if (!rawPrompt) {
+        vModal.statusText = t("请先输入视频提示词或分镜脚本");
+        render();
+        return;
+      }
+      const museAccounts = group.members
+        .filter((k) => k.providerId === "muse")
+        .map((k) => latestState.accounts.find((a) => a.providerId === "muse" && a.uuid === k.uuid))
+        .filter((a): a is AccountRecord => Boolean(a));
+      const availableMuse = museAccounts
+        .filter((a) => scoreAccountAvailability(a, findAccountPageError(latestState, a)).available)
+        .sort((a, b) => compareAccountAvailability(a, b, latestState));
+      const dispatchPool = availableMuse.length > 0 ? availableMuse : museAccounts;
+      if (dispatchPool.length === 0) {
+        vModal.statusText = t("当前群聊没有可用的 Muse 成员");
+        render();
+        return;
+      }
+      const styleSuffix = styleNote ? `\n\n【统一风格/画幅要求】${styleNote}` : "";
+      vModal.running = true;
+      vModal.results = [];
+      vModal.statusText = t("正在派发任务…");
+      render();
+
+      try {
+        if (vModal.mode === "relay") {
+          const hops = Math.min(3, Math.max(1, dispatchPool.length - 1));
+          snapshot = await invoke<ManagerSnapshot>("update_group_workflow", {
+            groupId: group.id,
+            workflowMode: "a2a_relay",
+            maxRelayHops: hops,
+            commander: group.commander ?? null,
+            crossMemberContext: true,
+          });
+          const relayPrompt =
+            `【接力视频生成任务 · 第 1 棒】\n请根据以下主题直接生成第 1 镜视频（返回视频文件）：\n${rawPrompt}${styleSuffix}\n\n完成后请用简短文字说明画面内容，并给出「下一镜衔接提示词」（明确人物外观、场景光线、动作延续），交给下一位 Muse 成员继续接力生成。`;
+          snapshot = await invoke<ManagerSnapshot>("send_group_message", {
+            groupId: group.id,
+            content: relayPrompt,
+            targetMembers: [{ providerId: "muse", uuid: dispatchPool[0].uuid }],
+            autoChannels: null,
+            attachments: undefined,
+            replyToId: null,
+          });
+          vModal.results.push(`✅ 已由「${dispatchPool[0].alias}」启动接力（最多 ${hops} 跳）`);
+          vModal.statusText = t("接力任务已启动，可在群聊中查看生成与衔接进度");
+        } else {
+          const shots = rawPrompt
+            .split(/\r?\n/)
+            .map((l) => l.trim())
+            .filter(Boolean);
+          if (vModal.mode === "storyboard") {
+            snapshot = await invoke<ManagerSnapshot>("update_group_workflow", {
+              groupId: group.id,
+              workflowMode: "parallel",
+              maxRelayHops: group.maxRelayHops ?? 2,
+              commander: group.commander ?? null,
+              crossMemberContext: false,
+            });
+          }
+          let okCount = 0;
+          let failCount = 0;
+          for (let i = 0; i < shots.length; i++) {
+            const shot = shots[i];
+            const shotContent = `【视频镜头 ${i + 1}/${shots.length}】请直接生成以下画面的视频并返回视频文件：\n${shot}${styleSuffix}`;
+            try {
+              if (vModal.mode === "storyboard") {
+                const assignee = dispatchPool[i % dispatchPool.length];
+                snapshot = await invoke<ManagerSnapshot>("send_group_message", {
+                  groupId: group.id,
+                  content: shotContent,
+                  targetMembers: [{ providerId: "muse", uuid: assignee.uuid }],
+                  autoChannels: null,
+                  attachments: undefined,
+                  replyToId: null,
+                });
+                vModal.results.push(`✅ 镜头 ${i + 1} → ${assignee.alias}`);
+              } else {
+                snapshot = await invoke<ManagerSnapshot>("send_group_message", {
+                  groupId: group.id,
+                  content: shotContent,
+                  targetMembers:
+                    dispatchPool.length >= 2
+                      ? null
+                      : [{ providerId: "muse", uuid: dispatchPool[0].uuid }],
+                  autoChannels: dispatchPool.length >= 2 ? ["muse"] : null,
+                  attachments: undefined,
+                  replyToId: null,
+                });
+                vModal.results.push(`✅ 任务 ${i + 1} 已入队（自动选号轮换）`);
+              }
+              okCount += 1;
+            } catch (err) {
+              failCount += 1;
+              vModal.results.push(`❌ 镜头 ${i + 1}：${String(err)}`);
+            }
+            vModal.statusText = t("派发进度 {0}/{1}…", i + 1, shots.length);
+            render();
+            if (i + 1 < shots.length) {
+              await new Promise((r) => setTimeout(r, vModal.mode === "queue" ? 600 : 250));
+            }
+          }
+          vModal.statusText = t(
+            "派发完成：成功 {0}，失败 {1}（可在群聊内实时查看回传视频）",
+            okCount,
+            failCount
+          );
+        }
+        forceChatScrollBottomKeys.add(`group:${group.id}`);
+      } catch (err) {
+        vModal.statusText = t("启动失败：{0}", String(err));
+      } finally {
+        vModal.running = false;
+        render();
+      }
+    });
+  }
   if (modal.kind === "batch-import") {
     const batchModal = modal;
     const textarea = document.querySelector<HTMLTextAreaElement>("#batch-import-textarea");
