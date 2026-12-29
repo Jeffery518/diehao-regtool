@@ -187,6 +187,7 @@ export interface RelayProxyConfig {
   manualUrl?: string | null;
   bypassTun?: boolean;
   enableIpv6?: boolean;
+  disableBuiltinSingbox?: boolean;
 }
 
 export type ComputerUseApprovalMode = "always_ask" | "auto_gui_ask_shell" | "auto_all";

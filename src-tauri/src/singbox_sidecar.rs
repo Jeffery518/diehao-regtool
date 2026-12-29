@@ -3317,6 +3317,7 @@ default            192.168.1.1        UGScIg                en0
       manual_url: None,
       bypass_tun: true,
       enable_ipv6: false,
+      disable_builtin_singbox: false,
     };
     let relay_spec = resolve_relay_outbound(&relay_cfg, &[pool]).expect("relay spec");
     let chain = ChainedAccountSpec {

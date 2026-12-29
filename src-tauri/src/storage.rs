@@ -163,6 +163,8 @@ pub struct RelayProxyConfig {
   pub bypass_tun: bool,
   #[serde(default)]
   pub enable_ipv6: bool,
+  #[serde(default)]
+  pub disable_builtin_singbox: bool,
 }
 
 impl Default for RelayProxyConfig {
@@ -174,6 +176,7 @@ impl Default for RelayProxyConfig {
       manual_url: None,
       bypass_tun: true,
       enable_ipv6: false,
+      disable_builtin_singbox: false,
     }
   }
 }
@@ -195,9 +198,9 @@ fn default_reply_sound_preset() -> String {
 
 pub const MIN_UI_ZOOM_PERCENT: u16 = 70;
 pub const MAX_UI_ZOOM_PERCENT: u16 = 150;
-pub const MIN_WARM_DESKTOP_VIEWS: u8 = 2;
+pub const MIN_WARM_DESKTOP_VIEWS: u8 = 0;
 pub const MAX_WARM_DESKTOP_VIEWS_LIMIT: u8 = 24;
-pub const DEFAULT_WARM_DESKTOP_VIEWS: u8 = 2;
+pub const DEFAULT_WARM_DESKTOP_VIEWS: u8 = 0;
 pub const DEFAULT_IDLE_RECLAIM_MINS: u16 = 10;
 pub const MAX_IDLE_RECLAIM_MINS: u16 = 180;
 
@@ -402,6 +405,21 @@ pub fn default_computer_use_blocklist() -> Vec<String> {
     "System Settings".to_string(),
     "com.apple.keychainaccess".to_string(),
     "com.apple.Passwords".to_string(),
+    // 工业组态与远程控制 / SSH 终端保护
+    "TIA Portal".to_string(),
+    "WinCC".to_string(),
+    "mstsc".to_string(),
+    "Remote Desktop".to_string(),
+    "PuTTY".to_string(),
+    "MobaXterm".to_string(),
+    "Xshell".to_string(),
+    "SecureCRT".to_string(),
+    "Termius".to_string(),
+    "AnyDesk".to_string(),
+    "TeamViewer".to_string(),
+    "RustDesk".to_string(),
+    "ToDesk".to_string(),
+    "Sunlogin".to_string(),
   ]
 }
 
@@ -588,6 +606,8 @@ pub struct AppSettings {
   pub mcp_servers: Vec<McpServerConfig>,
   #[serde(default)]
   pub local_mcp: LocalMcpServerConfig,
+  #[serde(default)]
+  pub openai_gateway: crate::openai_gateway::OpenAiGatewayConfig,
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub provider_order: Vec<String>,
 }
@@ -620,6 +640,7 @@ impl Default for AppSettings {
       im_channels: Vec::new(),
       mcp_servers: Vec::new(),
       local_mcp: LocalMcpServerConfig::default(),
+      openai_gateway: crate::openai_gateway::OpenAiGatewayConfig::default(),
       provider_order: Vec::new(),
     }
   }
@@ -1898,6 +1919,7 @@ fn migrate_from_value(root: impl std::borrow::Borrow<Value>) -> Result<(Accounts
           manual_url: parsed_relay.manual_url.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
           bypass_tun: parsed_relay.bypass_tun,
           enable_ipv6: parsed_relay.enable_ipv6,
+          disable_builtin_singbox: parsed_relay.disable_builtin_singbox,
         };
       }
     }
@@ -3699,19 +3721,19 @@ mod tests {
       "settings": {}
     });
     let (def_store, _) = migrate_from_value(empty_val).expect("migrate defaults");
-    assert_eq!(def_store.settings.max_warm_desktop_views, 2);
+    assert_eq!(def_store.settings.max_warm_desktop_views, 0);
     assert_eq!(def_store.settings.idle_reclaim_mins, 10);
 
     let low_val = json!({
       "version": STORE_VERSION,
       "accounts": [],
       "settings": {
-        "maxWarmDesktopViews": 1,
+        "maxWarmDesktopViews": 0,
         "idleReclaimMins": 0
       }
     });
     let (low_store, _) = migrate_from_value(low_val).expect("migrate low");
-    assert_eq!(low_store.settings.max_warm_desktop_views, 2);
+    assert_eq!(low_store.settings.max_warm_desktop_views, 0);
     assert_eq!(low_store.settings.idle_reclaim_mins, 0);
 
     let high_val = json!({

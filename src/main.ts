@@ -6944,7 +6944,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
         <div class="setting-field-head">
           <label class="modal-desc" for="modal-max-warm-input">${tHtml("后台保活窗口上限")}</label>
         </div>
-        <input id="modal-max-warm-input" class="modal-input" type="number" min="2" max="24" step="1" value="${escapeHtml(String(modal.maxWarmDesktopViews))}" ${saving ? "disabled" : ""} />
+        <input id="modal-max-warm-input" class="modal-input" type="number" min="0" max="24" step="1" value="${escapeHtml(String(modal.maxWarmDesktopViews))}" ${saving ? "disabled" : ""} />
         <div class="preset-chips">
           ${maxWarmPresets
             .map(
@@ -15994,7 +15994,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       globalShortcut: state.settings.globalShortcut,
       autoApprove: Boolean(state.settings.autoApprove),
       isolateSameProxyKeepAlive: Boolean(state.settings.isolateSameProxyKeepAlive),
-      maxWarmDesktopViews: Math.max(2, Math.min(24, state.settings.maxWarmDesktopViews ?? 10)),
+      maxWarmDesktopViews: Math.max(0, Math.min(24, state.settings.maxWarmDesktopViews ?? 0)),
       idleReclaimMins: Math.max(0, Math.min(180, state.settings.idleReclaimMins ?? 30)),
       silentSyncIntervalMins: state.settings.silentSyncIntervalMins ?? 15,
       enableProtocolTransport: state.settings.enableProtocolTransport ?? true,
@@ -19730,18 +19730,18 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     if (modal.kind === "settings") {
       const parsed = Number.parseInt((ev.currentTarget as HTMLInputElement).value, 10);
       modal.maxWarmDesktopViews = Number.isFinite(parsed)
-        ? Math.min(24, Math.max(2, parsed))
-        : 10;
+        ? Math.min(24, Math.max(0, parsed))
+        : 0;
     }
   });
 
   document.querySelectorAll<HTMLElement>("[data-max-warm-preset]").forEach((btn) => {
     btn.addEventListener("click", () => {
       if (modal.kind !== "settings" || modal.saving) return;
-      const parsed = Number.parseInt(btn.dataset.maxWarmPreset ?? "10", 10);
+      const parsed = Number.parseInt(btn.dataset.maxWarmPreset ?? "0", 10);
       modal.maxWarmDesktopViews = Number.isFinite(parsed)
-        ? Math.min(24, Math.max(2, parsed))
-        : 10;
+        ? Math.min(24, Math.max(0, parsed))
+        : 0;
       const input = document.querySelector<HTMLInputElement>("#modal-max-warm-input");
       if (input) input.value = String(modal.maxWarmDesktopViews);
     });

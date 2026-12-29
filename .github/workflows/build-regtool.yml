@@ -1,4 +1,4 @@
-name: Build desktop (regtool integration)
+name: Build desktop (Muse Edition)
 
 # 手动触发的桌面端打包：Windows / macOS / Linux，产物以 artifact 上传下载。
 # 不发布 Release、不需要任何 secret；原有 release.yml 流程不受影响。
@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: build-regtool-${{ github.ref }}
+  group: build-muse-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -39,7 +39,7 @@ jobs:
                   "runner": "windows-2025",
                   "targets": "x86_64-pc-windows-msvc",
                   "build": "--target x86_64-pc-windows-msvc --bundles nsis",
-                  "artifact": "diehao-regtool-windows-x64",
+                  "artifact": "diehao-muse-windows-x64",
                   "path": "src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe",
               },
               {
@@ -47,7 +47,7 @@ jobs:
                   "runner": "macos-15",
                   "targets": "aarch64-apple-darwin,x86_64-apple-darwin",
                   "build": "--target universal-apple-darwin --bundles app",
-                  "artifact": "diehao-regtool-macos-universal",
+                  "artifact": "diehao-muse-macos-universal",
                   "path": "src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg\nsrc-tauri/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz",
               },
               {
@@ -55,7 +55,7 @@ jobs:
                   "runner": "ubuntu-24.04",
                   "targets": "x86_64-unknown-linux-gnu",
                   "build": "--target x86_64-unknown-linux-gnu --bundles appimage,deb",
-                  "artifact": "diehao-regtool-linux-x64",
+                  "artifact": "diehao-muse-linux-x64",
                   "path": "src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/appimage/*.AppImage\nsrc-tauri/target/x86_64-unknown-linux-gnu/release/bundle/deb/*.deb",
               },
           ]

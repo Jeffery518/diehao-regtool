@@ -9,6 +9,7 @@ mod im_channel;
 #[cfg(desktop)]
 mod mcp_bridge;
 mod note_agent;
+mod openai_gateway;
 mod platform;
 mod protocol_client;
 mod protocol_cue;
@@ -1602,6 +1603,61 @@ async fn get_local_mcp_status(
 }
 
 #[tauri::command]
+async fn get_openai_gateway_status(
+  mgr: State<'_, Arc<SessionManager>>,
+  gw: State<'_, Arc<openai_gateway::OpenAiGatewayRuntime>>,
+  webview: tauri::Webview,
+) -> Result<openai_gateway::OpenAiGatewayStatus, String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以查看本地 OpenAI 网关状态".to_string());
+  }
+  let count = mgr.count_muse_accounts().await;
+  Ok(gw.status(count))
+}
+
+#[tauri::command]
+async fn update_openai_gateway_config(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  gw: State<'_, Arc<openai_gateway::OpenAiGatewayRuntime>>,
+  webview: tauri::Webview,
+  enabled: bool,
+  port: Option<u16>,
+  regenerate_key: Option<bool>,
+) -> Result<openai_gateway::OpenAiGatewayStatus, String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以修改本地 OpenAI 网关设置".to_string());
+  }
+  let mut cfg = mgr.get_openai_gateway_config().await;
+  cfg.enabled = enabled;
+  if let Some(p) = port {
+    if p > 0 {
+      cfg.port = p;
+    }
+  }
+  if regenerate_key.unwrap_or(false) || cfg.api_key.trim().is_empty() {
+    cfg.api_key = format!("sk-diehao-{}", browser_bridge::generate_bridge_token());
+  }
+  mgr.save_openai_gateway_config(cfg.clone()).await;
+  gw.apply_config(app, Arc::clone(&mgr), cfg).await?;
+  let count = mgr.count_muse_accounts().await;
+  Ok(gw.status(count))
+}
+
+#[tauri::command]
+async fn set_disable_builtin_singbox(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  disabled: bool,
+) -> Result<ManagerSnapshot, String> {
+  if webview.label() != "manager" {
+    return Err("仅账号管理页可以修改代理引擎设置".to_string());
+  }
+  mgr.set_disable_builtin_singbox(&app, disabled).await
+}
+
+#[tauri::command]
 async fn update_local_mcp_server(
   app: AppHandle,
   mgr: State<'_, Arc<SessionManager>>,
@@ -2922,6 +2978,17 @@ pub fn run() {
       let app_data_dir = app.path().app_data_dir()?;
       let session_mgr = Arc::new(SessionManager::new(app_data_dir));
       app.manage(Arc::clone(&session_mgr));
+      let initial_gw_cfg = tauri::async_runtime::block_on(session_mgr.get_openai_gateway_config());
+      let openai_gw = Arc::new(openai_gateway::OpenAiGatewayRuntime::new(initial_gw_cfg.clone()));
+      app.manage(Arc::clone(&openai_gw));
+      if initial_gw_cfg.enabled {
+        let gw_boot = Arc::clone(&openai_gw);
+        let mgr_boot = Arc::clone(&session_mgr);
+        let app_boot = app.handle().clone();
+        tauri::async_runtime::spawn(async move {
+          let _ = gw_boot.apply_config(app_boot, mgr_boot, initial_gw_cfg).await;
+        });
+      }
 
       #[cfg(desktop)]
       {
@@ -3224,6 +3291,9 @@ pub fn run() {
       resolve_desktop_approval,
       get_local_mcp_status,
       update_local_mcp_server,
+      get_openai_gateway_status,
+      update_openai_gateway_config,
+      set_disable_builtin_singbox,
       upsert_mcp_server,
       delete_mcp_server,
       test_mcp_server,

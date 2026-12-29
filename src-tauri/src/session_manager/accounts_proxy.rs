@@ -1015,6 +1015,7 @@ impl SessionManager {
         manual_url: clean_manual_url,
         bypass_tun: next_bypass,
         enable_ipv6: next_ipv6,
+        disable_builtin_singbox: locked.store.settings.relay_proxy.disable_builtin_singbox,
       };
       if enabled
         && crate::singbox_sidecar::resolve_relay_outbound(&next_cfg, &locked.store.proxy_pools)

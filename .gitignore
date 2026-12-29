@@ -30,3 +30,12 @@ sync-server/data
 src-tauri/src/extensions_local/
 src-tauri/capabilities/extensions-local.json
 src/extensions/local/
+
+# Local backups, logs, and sensitive proxy lists
+*.maam
+*.maam.*
+*.log
+debug-*.json
+proxies.txt
+static-proxies.*
+

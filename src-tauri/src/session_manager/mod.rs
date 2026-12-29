@@ -2170,6 +2170,88 @@ impl SessionManager {
     Ok(out)
   }
 
+  pub async fn count_muse_accounts(&self) -> usize {
+    let locked = self.inner.lock().await;
+    locked
+      .store
+      .accounts
+      .iter()
+      .filter(|a| a.provider_id.is_muse())
+      .count()
+  }
+
+  pub async fn get_openai_gateway_config(&self) -> crate::openai_gateway::OpenAiGatewayConfig {
+    let locked = self.inner.lock().await;
+    locked.store.settings.openai_gateway.clone()
+  }
+
+  pub async fn save_openai_gateway_config(
+    &self,
+    cfg: crate::openai_gateway::OpenAiGatewayConfig,
+  ) {
+    let mut locked = self.inner.lock().await;
+    locked.store.settings.openai_gateway = cfg;
+    locked.persist_or_notify(MessageWrites::Unchanged);
+  }
+
+  pub async fn set_disable_builtin_singbox(
+    &self,
+    app: &AppHandle,
+    disabled: bool,
+  ) -> Result<ManagerSnapshot, String> {
+    {
+      let mut locked = self.inner.lock().await;
+      locked.store.settings.relay_proxy.disable_builtin_singbox = disabled;
+      locked.persist_or_notify(MessageWrites::Unchanged);
+    }
+    let _ = self.sync_singbox_runtime(app).await;
+    let snap = self.get_snapshot().await;
+    self.emit_snapshot(app, &snap);
+    Ok(snap)
+  }
+
+  pub async fn list_ranked_muse_gateway_candidates(
+    &self,
+  ) -> Vec<(AccountKey, String, Option<Url>)> {
+    let locked = self.inner.lock().await;
+    let mut items: Vec<(u8, u8, AccountKey, String, Option<Url>)> = locked
+      .store
+      .accounts
+      .iter()
+      .filter(|a| a.provider_id.is_muse() && a.auth_state != AuthState::LoggedOut)
+      .map(|a| {
+        let auth_rank: u8 = if a.auth_state == AuthState::Authenticated { 1 } else { 0 };
+        let quota_rem: u8 = a.quota_percent.unwrap_or(50);
+        let proxy = Self::resolve_account_effective_proxy(&locked.store, a)
+          .ok()
+          .flatten();
+        (
+          auth_rank,
+          quota_rem,
+          AccountKey {
+            provider_id: a.provider_id.clone(),
+            uuid: a.uuid.clone(),
+          },
+          a.alias.clone(),
+          proxy,
+        )
+      })
+      .collect();
+    items.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+    items
+      .into_iter()
+      .map(|(_, _, k, alias, proxy)| (k, alias, proxy))
+      .collect()
+  }
+
+  pub async fn read_gateway_muse_cookie(
+    &self,
+    app: &AppHandle,
+    key: &AccountKey,
+  ) -> Result<String, String> {
+    self.read_protocol_cookie_header_for_key(app, key).await
+  }
+
   async fn sync_singbox_runtime(&self, app: &AppHandle) -> Result<(), String> {
     #[cfg(desktop)]
     {
@@ -2181,6 +2263,10 @@ impl SessionManager {
           locked.store.accounts.clone(),
         )
       };
+      if relay_proxy.disable_builtin_singbox {
+        crate::singbox_sidecar::shutdown_all();
+        return Ok(());
+      }
       crate::singbox_sidecar::sync_runtime(app, &pools, &relay_proxy, &accounts).await?;
       let store_snapshot = {
         let locked = self.inner.lock().await;
