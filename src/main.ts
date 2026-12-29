@@ -518,6 +518,13 @@ type ModalMode =
       error?: string | null;
     }
   | {
+      kind: "batch-import";
+      rawDraft: string;
+      running: boolean;
+      statusText: string;
+      results: string[];
+    }
+  | {
       kind: "command-palette";
       query: string;
     };
@@ -1403,10 +1410,6 @@ type ProviderLogoSpec = { src: string; fullBleed: boolean; monoDark?: boolean };
 
 const PROVIDER_LOGOS: Record<string, ProviderLogoSpec> = {
   muse: { src: "/logos/muse.png", fullBleed: true },
-  hark: { src: "/logos/hark.svg", fullBleed: false, monoDark: true },
-  cue: { src: "/logos/cue.png", fullBleed: true },
-  xiaodou: { src: "/logos/xiaodou.png", fullBleed: true },
-  dot: { src: "/logos/dot.png", fullBleed: false },
 };
 
 const UNSUPPORTED_BUILTIN_PROVIDER_IDS = new Set(["grok", "instinct"]);
@@ -4194,6 +4197,7 @@ function renderDesktopContactsTab(
       <button id="sort-quota-btn" class="wx-tool-chip" title="${tHtml("按剩余额度降序排列 {0}", escapeHtml(localizeProviderShortName(provider)))}" type="button">${ICON_SORT}<span>${tHtml("额度排序")}</span></button>
       <button id="sync-all-btn" class="wx-tool-chip" title="${tHtml("刷新全平台可用额度")}" type="button">${ICON_REFRESH}<span>${tHtml("刷额度")}</span></button>
       <button id="open-dashboard-btn" class="wx-tool-chip ${alertCount > 0 ? "has-alert" : ""}" title="${tHtml("额度与登录态总览看板")}" type="button"><span>${tHtml("总览")}</span>${alertCount > 0 ? `<span class="wx-tool-alert-dot">${alertCount > 99 ? "99+" : alertCount}</span>` : ""}</button>
+      <button id="batch-import-btn" class="wx-tool-chip" title="${tHtml("批量粘贴 hatch_sess Cookie 导入多个 Muse 账号（默认轻量模式）")}" type="button"><span>${tHtml("批量导入")}</span></button>
     </div>
     <div class="wx-contacts-scroll-body">
       ${sectionsHtml}
@@ -5107,7 +5111,6 @@ function resolveAccountAvatarUrl(
   acc?: { providerId?: string; avatarUrl?: string | null } | null
 ): string | undefined {
   if (acc?.avatarUrl) return acc.avatarUrl;
-  if (acc?.providerId === "dot") return "/logos/dot.png";
   return undefined;
 }
 
@@ -5331,6 +5334,24 @@ function compareAccountAvailability(
   const sb = scoreAccountAvailability(b, state ? findAccountPageError(state, b) : null);
   if (sb.tier !== sa.tier) return sb.tier - sa.tier;
   return sb.score - sa.score;
+}
+
+function isQuotaLimitError(err: unknown): boolean {
+  const msg = String(err ?? "");
+  return /quota|rate[_\s-]*limit|too many requests|\b429\b|limit\s*(?:reached|exceeded)|限额|额度|已达上限|次数已用完/i.test(
+    msg
+  );
+}
+
+function findBestFallbackMuseAccount(
+  state: ManagerSnapshot,
+  excludeUuid: string
+): AccountRecord | null {
+  const candidates = state.accounts
+    .filter((a) => a.providerId === "muse" && a.uuid !== excludeUuid)
+    .filter((a) => scoreAccountAvailability(a, findAccountPageError(state, a)).available)
+    .sort((a, b) => compareAccountAvailability(a, b, state));
+  return candidates[0] ?? null;
 }
 
 function formatShortResetText(raw: string | null): string {
@@ -6293,6 +6314,32 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
   }
   if (modal.kind === "community" || modal.kind === "sponsor") {
     return "";
+  }
+  if (modal.kind === "batch-import") {
+    const resultsHtml = modal.results.length
+      ? `<div style="max-height:160px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.55;background:var(--stage-bg);margin-top:8px;">
+          ${modal.results.map((line) => `<div>${escapeHtml(line)}</div>`).join("")}
+        </div>`
+      : "";
+    return `
+      <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
+        <div class="modal-card" style="width:min(560px,calc(100vw - 32px));">
+          <div class="modal-title">${tHtml("批量导入 Muse 账号")}</div>
+          <div class="modal-desc">${tHtml("每行一条，导入后默认开启 ⚡ 轻量原生协议模式（省内存）。支持以下格式：")}</div>
+          <div class="modal-hint" style="margin-top:4px;line-height:1.5;">
+            <code>邮箱或别名|hatch_sess=xxx</code><br/>
+            <code>hatch_sess=xxx</code> ${tHtml("或直接粘贴 Cookie 值（逗号 / Tab 分隔也支持）")}
+          </div>
+          <textarea id="batch-import-textarea" class="modal-input" rows="8" spellcheck="false" style="width:100%;margin-top:10px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;resize:vertical;" placeholder="acc1@example.com|hatch_sess=...\nacc2@example.com|hatch_sess=...\nhatch_sess=..." ${modal.running ? "disabled" : ""}>${escapeHtml(modal.rawDraft)}</textarea>
+          ${modal.statusText ? `<div class="modal-hint" style="margin-top:8px;font-weight:600;">${escapeHtml(modal.statusText)}</div>` : ""}
+          ${resultsHtml}
+          <div class="modal-footer">
+            <button id="modal-cancel-btn" class="btn" type="button" ${modal.running ? "disabled" : ""}>${tHtml("关闭")}</button>
+            <button id="batch-import-start-btn" class="btn primary" type="button" ${modal.running ? "disabled" : ""}>${modal.running ? tHtml("导入中...") : tHtml("开始批量导入")}</button>
+          </div>
+        </div>
+      </div>
+    `;
   }
   if (modal.kind === "sync") {
     const busyAny = Boolean(
@@ -12882,6 +12929,7 @@ function render(): void {
     "pool-sub-url-input",
     "pool-sub-filter-input",
     "cmd-palette-input",
+    "batch-import-textarea",
     ...collectExtensionPreservedInputIds(),
   ]);
   const accountInputSelection =
@@ -18349,19 +18397,80 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         size: f.size,
         localPath: f.localPath,
       }));
-      const directScrollKey = `direct:${activeDirectPid}:${activeCueUuid}`;
+      let targetPid = activeDirectPid;
+      let targetUuid = activeCueUuid;
+      let failoverNotice = "";
+      const currentAcc = state.accounts.find(
+        (a) => a.providerId === activeDirectPid && a.uuid === activeCueUuid
+      );
+      if (
+        activeDirectPid === "muse" &&
+        currentAcc &&
+        resolveQuotaState(currentAcc).status === "critical"
+      ) {
+        const fallback = findBestFallbackMuseAccount(state, activeCueUuid);
+        if (fallback) {
+          targetUuid = fallback.uuid;
+          failoverNotice = t(
+            "「{0}」额度已用完，已自动切至「{1}」发送",
+            currentAcc.alias,
+            fallback.alias
+          );
+          try {
+            snapshot = await invoke<ManagerSnapshot>("switch_account", {
+              providerId: "muse",
+              uuid: fallback.uuid,
+            });
+          } catch {
+            // Keep targetUuid and attempt sending directly
+          }
+        }
+      }
+      const directScrollKey = `direct:${targetPid}:${targetUuid}`;
       cueDirectSending = true;
       cueStageError = "";
       forceChatScrollBottomKeys.add(directScrollKey);
       rerenderPreservingScroll();
       try {
-        snapshot = await invoke<ManagerSnapshot>("send_direct_message", {
-          providerId: activeDirectPid,
-          uuid: activeCueUuid,
-          content: text,
-          attachments: uploadAttachments.length > 0 ? uploadAttachments : undefined,
-        });
-        forceChatScrollBottomKeys.add(directScrollKey);
+        try {
+          snapshot = await invoke<ManagerSnapshot>("send_direct_message", {
+            providerId: targetPid,
+            uuid: targetUuid,
+            content: text,
+            attachments: uploadAttachments.length > 0 ? uploadAttachments : undefined,
+          });
+        } catch (sendErr) {
+          if (targetPid === "muse" && isQuotaLimitError(sendErr)) {
+            const latestState = snapshot ?? state;
+            const failedAcc = latestState.accounts.find(
+              (a) => a.providerId === "muse" && a.uuid === targetUuid
+            );
+            const fallback = findBestFallbackMuseAccount(latestState, targetUuid);
+            if (!fallback) throw sendErr;
+            targetUuid = fallback.uuid;
+            failoverNotice = t(
+              "「{0}」撞限额，已自动切至「{1}」续发",
+              failedAcc?.alias ?? t("当前账号"),
+              fallback.alias
+            );
+            snapshot = await invoke<ManagerSnapshot>("switch_account", {
+              providerId: "muse",
+              uuid: fallback.uuid,
+            });
+            snapshot = await invoke<ManagerSnapshot>("send_direct_message", {
+              providerId: "muse",
+              uuid: fallback.uuid,
+              content: text,
+              attachments: uploadAttachments.length > 0 ? uploadAttachments : undefined,
+            });
+          } else {
+            throw sendErr;
+          }
+        }
+        if (failoverNotice && snapshot) {
+          snapshot = { ...snapshot, notice: failoverNotice };
+        }
+        forceChatScrollBottomKeys.add(`direct:${targetPid}:${targetUuid}`);
         cueDirectDrafts[activeDraftKey] = "";
         directAttachedFiles[activeDraftKey] = [];
       } catch (err) {
@@ -21105,6 +21214,99 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   document.querySelector("#open-dashboard-btn")?.addEventListener("click", () => {
     void openDashboardModal();
   });
+  document.querySelector("#batch-import-btn")?.addEventListener("click", () => {
+    if (modal.kind !== "none") return;
+    void setModal({
+      kind: "batch-import",
+      rawDraft: "",
+      running: false,
+      statusText: "",
+      results: [],
+    });
+  });
+  if (modal.kind === "batch-import") {
+    const batchModal = modal;
+    const textarea = document.querySelector<HTMLTextAreaElement>("#batch-import-textarea");
+    textarea?.addEventListener("input", () => {
+      batchModal.rawDraft = textarea.value;
+    });
+    document.querySelector("#batch-import-start-btn")?.addEventListener("click", async () => {
+      if (batchModal.running) return;
+      const raw = (textarea?.value ?? batchModal.rawDraft ?? "").trim();
+      batchModal.rawDraft = raw;
+      const lines = raw
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l.length > 0 && !l.startsWith("#"));
+      if (lines.length === 0) {
+        batchModal.statusText = t("请先粘贴至少一条 Cookie");
+        render();
+        return;
+      }
+      const existingAliases = new Set(
+        (snapshot?.accounts ?? state.accounts)
+          .filter((a) => a.providerId === "muse")
+          .map((a) => a.alias.trim().toLowerCase())
+      );
+      batchModal.running = true;
+      batchModal.results = [];
+      batchModal.statusText = t("准备导入 {0} 条…", lines.length);
+      render();
+      let okCount = 0;
+      let skipCount = 0;
+      let failCount = 0;
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        let alias = "";
+        let tokenPart = line;
+        const sepMatch = line.match(/^([^|\t,]+)[|\t,](.+)$/);
+        if (sepMatch && sepMatch[1] && sepMatch[2]) {
+          alias = sepMatch[1].trim();
+          tokenPart = sepMatch[2].trim();
+        }
+        let rawCookies = tokenPart;
+        if (!tokenPart.includes("=")) {
+          rawCookies = `hatch_sess=${tokenPart}`;
+        }
+        if (!alias) {
+          const val = tokenPart.replace(/^hatch_sess=/i, "").trim();
+          alias = `Muse-${val.slice(0, 6) || String(i + 1)}`;
+        }
+        if (existingAliases.has(alias.toLowerCase())) {
+          skipCount += 1;
+          batchModal.results.push(`⏭ ${alias}：${t("已存在，跳过")}`);
+          batchModal.statusText = t("进度 {0}/{1}…", i + 1, lines.length);
+          render();
+          continue;
+        }
+        try {
+          snapshot = await invoke<ManagerSnapshot>("add_account", {
+            providerId: "muse",
+            alias,
+            proxyUrl: "",
+            timezone: "",
+            rawCookies,
+          });
+          existingAliases.add(alias.toLowerCase());
+          okCount += 1;
+          batchModal.results.push(`✅ ${alias}`);
+        } catch (err) {
+          failCount += 1;
+          batchModal.results.push(`❌ ${alias}：${String(err)}`);
+        }
+        batchModal.statusText = t("进度 {0}/{1}…", i + 1, lines.length);
+        render();
+      }
+      batchModal.running = false;
+      batchModal.statusText = t(
+        "导入完成：成功 {0}，跳过 {1}，失败 {2}",
+        okCount,
+        skipCount,
+        failCount
+      );
+      render();
+    });
+  }
   document.querySelector("#open-custom-provider-btn")?.addEventListener("click", () => {
     void openCustomProviderModal();
   });
