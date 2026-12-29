@@ -4212,7 +4212,6 @@ function renderDesktopContactsTab(
       <button id="sort-quota-btn" class="wx-tool-chip" title="${tHtml("按剩余额度降序排列 {0}", escapeHtml(localizeProviderShortName(provider)))}" type="button">${ICON_SORT}<span>${tHtml("额度排序")}</span></button>
       <button id="sync-all-btn" class="wx-tool-chip" title="${tHtml("刷新全平台可用额度")}" type="button">${ICON_REFRESH}<span>${tHtml("刷额度")}</span></button>
       <button id="open-dashboard-btn" class="wx-tool-chip ${alertCount > 0 ? "has-alert" : ""}" title="${tHtml("额度与登录态总览看板")}" type="button"><span>${tHtml("总览")}</span>${alertCount > 0 ? `<span class="wx-tool-alert-dot">${alertCount > 99 ? "99+" : alertCount}</span>` : ""}</button>
-      <button class="wx-tool-chip" data-desktop-quick-action="custom-provider" title="${tHtml("添加自定义隔离网页站点")}" type="button">${ICON_PLUS}<span>${tHtml("自定义站点")}</span></button>
     </div>
     <div class="wx-contacts-scroll-body">
       ${sectionsHtml}
@@ -10117,15 +10116,6 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
               <span class="me-cell-label">${tHtml("注册机（muse-reg-tool）")}</span>
               <span class="me-cell-sub">${tHtml("注册账号、邀请码池、一键导入已激活账号")}</span>
             </span>
-            <span class="me-cell-arrow">›</span>
-          </button>
-          <button id="open-custom-provider-btn" class="me-cell" type="button">
-            <span class="me-cell-icon">${ICON_PLUS}</span>
-            <span class="me-cell-main">
-              <span class="me-cell-label">${tHtml("自定义隔离网页站点")}</span>
-              <span class="me-cell-sub">${tHtml("添加 ChatGPT / Claude / Gemini 或任意 AI 网站")}</span>
-            </span>
-            <span class="me-cell-val">${(state.customProviders ?? []).length}</span>
             <span class="me-cell-arrow">›</span>
           </button>
           <button id="open-notes-mobile-btn" class="me-cell" type="button">

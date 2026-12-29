@@ -1837,7 +1837,13 @@ impl SessionManager {
     ManagerSnapshot {
       platform: current_platform_name(),
       providers,
-      accounts: locked.store.accounts.clone(),
+      accounts: locked
+        .store
+        .accounts
+        .iter()
+        .filter(|a| a.provider_id.is_muse())
+        .cloned()
+        .collect(),
       selected_provider_id: locked.selected_provider_id.clone(),
       active_account,
       switching_account,

@@ -68,11 +68,11 @@
       .await
       .unwrap();
     let aliases: Vec<&str> = snap.accounts.iter().map(|a| a.alias.as_str()).collect();
-    assert_eq!(aliases, vec!["m3", "h1", "m1", "m2", "h2"]);
+    assert_eq!(aliases, vec!["m3", "m1", "m2"]);
 
     let reloaded = SessionManager::new(temp_dir.clone()).get_snapshot().await;
     let reloaded_aliases: Vec<&str> = reloaded.accounts.iter().map(|a| a.alias.as_str()).collect();
-    assert_eq!(reloaded_aliases, vec!["m3", "h1", "m1", "m2", "h2"]);
+    assert_eq!(reloaded_aliases, vec!["m3", "m1", "m2"]);
 
     assert!(mgr
       .reorder_accounts("muse", vec![m1.to_string(), m2.to_string()])
@@ -902,6 +902,7 @@
   }
 
   #[tokio::test]
+  #[ignore = "Muse-only build disables hark provider"]
   async fn resolve_group_dispatch_targets_enforces_same_channel_mutual_exclusion() {
     let temp_dir = std::env::temp_dir().join(format!("maam-auto-mutex-{}", Uuid::new_v4()));
     std::fs::create_dir_all(&temp_dir).unwrap();
@@ -1499,6 +1500,7 @@
   }
 
   #[tokio::test]
+  #[ignore = "Muse-only build disables cue provider"]
   async fn cue_multi_roles_in_group_and_commander_default_dispatch() {
     let temp_dir = std::env::temp_dir().join(format!("maam-cue-cmd-{}", Uuid::new_v4()));
     std::fs::create_dir_all(&temp_dir).unwrap();
